@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+
+VERSION="1.0.0"
+YEAR="2026"
+SCRIPT_NAME=$(basename "$0")
+BUILD_DIR="./build"
+PROJECT_ARG=""
+QUIET=false
+
+# Display help message
+show_help() {
+  cat << EOF
+$SCRIPT_NAME version $VERSION, (c) $YEAR by Gammasoft.
+
+Usage: $SCRIPT_NAME [OPTIONS] [<project_name>]
+
+Add CMake syntax highlighting to the Xcode project located at <build_dir>/<project_name>.xcodeproj
+
+Arguments:
+  <project_name>           Name of the Xcode project (without the .xcodeproj extension).
+                           Optional if only one .xcodeproj exists in <build_dir>.
+
+Options:
+  -b, --build-dir <dir>    Specify custom build directory (default: ./build)
+  -q, --quiet              Suppress standard output messages (errors are still shown)
+  -h, --help               Show this help message and exit
+  -v, --version            Show script version and exit
+
+Examples:
+  $SCRIPT_NAME
+  $SCRIPT_NAME -q MyProject
+  $SCRIPT_NAME -b ./out/xcode
+  $SCRIPT_NAME --build-dir=./out/xcode --quiet MyProject
+EOF
+}
+
+# Helper for conditional standard output
+log_info() {
+  if [[ "$QUIET" == false ]]; then
+      echo "$@"
+  fi
+}
+
+# Parse options and arguments
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+      -h|--help)
+        show_help
+        exit 0
+        ;;
+      -v|--version)
+        echo "$SCRIPT_NAME version $VERSION"
+        exit 0
+        ;;
+      -q|--quiet)
+        QUIET=true
+        shift
+        ;;
+      -b|--build-dir)
+        if [[ -z "$2" || "$2" == -* ]]; then
+          echo "Error: Option '$1' requires a directory path." >&2
+          exit 1
+        fi
+        BUILD_DIR="$2"
+        shift 2
+        ;;
+      --build-dir=*)
+        BUILD_DIR="${1#*=}"
+        if [[ -z "$BUILD_DIR" ]]; then
+          echo "Error: Option '--build-dir' requires a directory path." >&2
+          exit 1
+        fi
+        shift
+        ;;
+      -*)
+        echo "Error: Unknown option '$1'." >&2
+        echo "Use '$SCRIPT_NAME -h' for help." >&2
+        exit 1
+        ;;
+      *)
+        if [[ -n "$PROJECT_ARG" ]]; then
+          echo "Error: Unexpected extra argument '$1'." >&2
+          echo "Use '$SCRIPT_NAME -h' for help." >&2
+          exit 1
+        fi
+        PROJECT_ARG="$1"
+        shift
+        ;;
+  esac
+done
+
+# Clean up build directory path (strip trailing slash)
+BUILD_DIR="${BUILD_DIR%/}"
+
+# Prerequisite checks
+if ! command -v python3 &> /dev/null; then
+  echo "Error: python3 is not installed or not found in PATH." >&2
+  exit 1
+fi
+
+if [[ ! -d "$BUILD_DIR" ]]; then
+  echo "Error: Build directory not found at: $BUILD_DIR" >&2
+  exit 1
+fi
+
+# Resolve project name (auto-detect if omitted)
+if [[ -z "$PROJECT_ARG" ]]; then
+  shopt -s nullglob
+  PROJECTS=("$BUILD_DIR"/*.xcodeproj)
+  shopt -u nullglob
+
+  if [[ ${#PROJECTS[@]} -eq 0 ]]; then
+      echo "Error: No .xcodeproj found in '$BUILD_DIR'." >&2
+      exit 1
+  elif [[ ${#PROJECTS[@]} -gt 1 ]]; then
+      echo "Error: Multiple .xcodeproj files found in '$BUILD_DIR'. Please specify one:" >&2
+      for proj in "${PROJECTS[@]}"; do
+        echo "  - $(basename "${proj%.xcodeproj}")" >&2
+      done
+      exit 1
+  else
+      PROJECT_NAME=$(basename "${PROJECTS[0]%.xcodeproj}")
+  fi
+else
+  PROJECT_NAME="${PROJECT_ARG%.xcodeproj}"
+fi
+
+XCODEPROJ_DIR="${BUILD_DIR}/${PROJECT_NAME}.xcodeproj"
+PBXPROJ_PATH="${XCODEPROJ_DIR}/project.pbxproj"
+
+if [[ ! -f "$PBXPROJ_PATH" ]]; then
+  echo "Error: Project file not found at: $PBXPROJ_PATH" >&2
+  exit 1
+fi
+
+# Create a secure temporary file in the system temp directory
+TEMP_PY_SCRIPT=$(mktemp "${TMPDIR:-/tmp}/xcmake_XXXXXX.py")
+
+# Ensure the temporary file is always deleted when the script exits
+cleanup() {
+  rm -f "$TEMP_PY_SCRIPT"
+}
+trap cleanup EXIT INT TERM
+
+# Extract the embedded Python script into the temporary file
+cat << 'EOF' > "$TEMP_PY_SCRIPT"
+import re
+import sys
+
+if len(sys.argv) < 2:
+  sys.exit(1)
+
+pbxproj_path = sys.argv[1]
+
+with open(pbxproj_path, 'r', encoding='utf-8') as f:
+  content = f.read()
+
+def replace_file_type(match):
+  line = match.group(0)
+  if 'lastKnownFileType' in line or 'explicitFileType' in line:
+      return re.sub(r'(?:lastKnownFileType|explicitFileType)\s*=\s*[^;]+;', 'explicitFileType = sourcecode.make;', line)
+  return line
+
+new_content = re.sub(
+  r'[^\n]*isa = PBXFileReference;[^\n]*(?:CMakeLists\.txt|\.cmake)[^\n]*',
+  replace_file_type,
+  content
+)
+
+with open(pbxproj_path, 'w', encoding='utf-8') as f:
+  f.write(new_content)
+EOF
+
+# Main execution
+log_info "$SCRIPT_NAME version $VERSION, (c) $YEAR by Gammasoft."
+log_info ""
+log_info "Add CMake syntax highlighting to ${XCODEPROJ_DIR} project."
+
+if python3 "$TEMP_PY_SCRIPT" "$PBXPROJ_PATH"; then
+  log_info "Success: CMake syntax highlighting has been applied."
+else
+  echo "Error: Python script execution failed." >&2
+  exit 1
+fi
