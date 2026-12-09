@@ -23,7 +23,21 @@ By default, Xcode does not natively support CMake syntax highlighting and treats
 
 ## Installation
 
-1. Download the `xcmake` script or clone this repository:
+### Via Homebrew (Recommended)
+
+```bash
+brew install gammasoft71/tap/xcmake
+```
+
+To upgrade to a newer version later:
+
+```bash
+brew update && brew upgrade xcmake
+```
+
+### Manual Installation
+
+1. Download the `xcmake` script from the [latest release](https://github.com) or clone this repository:
    ```bash
    git clone https://github.com
    cd xcmake
