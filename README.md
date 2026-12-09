@@ -83,4 +83,4 @@ cmake -G Xcode -B build && xcmake -q
 ## License
 
 Copyright (c) 2026 Gammasoft.  
-Released under the MIT License. See `LICENSE` for details.
+Released under the MIT License. See [LICENSE](LICENSE.md) for details.
