@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 
+# xcmake
+# ------
+# A lightweight, self-contained CLI utility for macOS C++ developers that adds syntax highlighting to CMake files (CMakeLists.txt and *.cmake) inside Xcode projects.
+# 
+# Copyright (c) 2026 Gammasoft. All rights reserved.
+
 VERSION="1.0.0"
 YEAR="2026"
 SCRIPT_NAME=$(basename "$0")
